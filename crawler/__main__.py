@@ -1,5 +1,6 @@
 import argparse
 import os
+import re
 import sys
 import traceback
 from datetime import datetime, timezone
@@ -11,6 +12,17 @@ from .fetch import PAGES, Reader, Unavailable, client, reason
 from .listing import CITIES
 from .sources import SITES, moi
 from .store import export_sqlite, key, load, merge, save
+
+
+def empty_reason(soup, skipped):
+    if skipped:
+        return f"本頁 {skipped} 筆資料缺少必要欄位或不符城市"
+    title = soup.title.get_text(strip=True) if soup.title else ""
+    labels = re.findall(r"[\u4e00-\u9fffA-Za-z0-9 ]+", title)
+    print(f"未辨識物件：標題 {' '.join(labels)[:60]!r}，連結 {len(soup.select('a[href]'))} 個")
+    if not soup.select_one("a[href]"):
+        return "回應不含公開列表連結，可能需要驗證或動態載入"
+    return "無可辨識的售屋列表，可能頁面改版或無資料"
 
 
 def collect(session, site, previous, now, authorized):
@@ -30,6 +42,7 @@ def collect(session, site, previous, now, authorized):
                 for page in range(1, PAGES + 1):
                     soup = reader.page(site, city, page)
                     page_rows = {}
+                    before = skipped
                     for listing in site.parse(soup, city):
                         row = listing.public(city, now)
                         if row:
@@ -37,7 +50,7 @@ def collect(session, site, previous, now, authorized):
                         else:
                             skipped += 1
                     if not page_rows:
-                        raise Unavailable("無有效物件，可能頁面改版或無資料")
+                        raise Unavailable(empty_reason(soup, skipped - before))
                     if page_rows.keys() <= found.keys():
                         raise Unavailable("分頁內容重複")
                     found.update(page_rows)

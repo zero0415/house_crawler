@@ -61,6 +61,8 @@ class Listing:
         row = asdict(self)
         layout = normalize(row.pop("layout"))
         floor = normalize(self.floor).upper().replace("樓", "").replace("F", "")
+        if not re.search(r"\d", floor):
+            floor = ""
         row.update(city=city, district=district, address=city + district + street,
                    floor=floor, price=price, area=area, age=number(self.age),
                    unit=round(price / area, 2), seen=now,

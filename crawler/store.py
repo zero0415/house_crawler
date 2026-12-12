@@ -41,9 +41,10 @@ def merge(rows, records, baseline):
                 new.add(group)
             known.add(group)
         record = records[uid]
-        record["last"] = row
+        if not row.get("stale"):
+            record["last"] = row
         history = record["history"]
-        if not history or history[-1][0] != row["seen"]:
+        if not row.get("stale") and (not history or history[-1][0] != row["seen"]):
             history.append([row["seen"], row["price"]])
     groups = defaultdict(list)
     for row in rows:

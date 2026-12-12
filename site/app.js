@@ -54,7 +54,7 @@ function card(home) {
   if (r.age !== null) facts.push(`${r.age} 年`);
   const row = el("div", "", "row");
   const tags = el("div");
-  if (r.stale) tags.append(el("span", "上次資料 " + date(r.seen), "tag warn"));
+  if (r.stale) tags.append(el("span", "舊資料 " + date(r.seen), "tag warn"));
   else if (home.new) tags.append(el("span", "新發現", "tag fresh"));
   if (home.offers.length > 1) tags.append(el("span", `${home.offers.length} 個來源`, "tag"));
   if (r.changes.length > 1) {
@@ -147,7 +147,8 @@ function render() {
     if (sort === "new") return Number(b.new) - Number(a.new);
     return sort === "area" ? y.area - x.area : x[sort] - y[sort];
   });
-  $("count").textContent = `${matches.length} 組物件`;
+  const cached = matches.filter(h => h.offers[0].stale).length;
+  $("count").textContent = `${matches.length} 組物件${cached ? `（含 ${cached} 組舊資料）` : ""}`;
   $("cards").replaceChildren();
   if (!matches.length) {
     const message = minPrice > maxPrice || minArea > maxArea ? "範圍下限不能高於上限。" :
