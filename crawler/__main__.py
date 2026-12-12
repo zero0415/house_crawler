@@ -21,7 +21,7 @@ def empty_reason(soup, skipped):
     labels = re.findall(r"[\u4e00-\u9fffA-Za-z0-9 ]+", title)
     print(f"未辨識物件：標題 {' '.join(labels)[:60]!r}，連結 {len(soup.select('a[href]'))} 個")
     if not soup.select_one("a[href]"):
-        return "回應不含公開列表連結，可能需要驗證或動態載入"
+        return "回應不含公開列表連結，未取得靜態資料"
     return "無可辨識的售屋列表，可能頁面改版或無資料"
 
 

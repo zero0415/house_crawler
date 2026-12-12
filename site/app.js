@@ -190,7 +190,7 @@ function toggleMap(visible) {
 }
 
 async function init() {
-  const response = await fetch("data.json");
+  const response = await fetch("data.json", { cache: "no-cache" });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   data = await response.json();
   $("stamp").textContent = "更新 " + date(data.updated);

@@ -82,6 +82,7 @@ dialog p { margin:10px 0 }
   #geo { position:static; order:-1 }
   #map { height:310px }
   #count { font-size:16px }
+  .toolbar { flex-wrap:wrap }
   .toolbar { gap:7px }
   .toolbar select { max-width:43%; padding:8px 5px }
   article { padding:14px }
