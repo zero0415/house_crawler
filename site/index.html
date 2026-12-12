@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>巷見 · 雙北找屋</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap head">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#d5f486"/>
+          <path d="M9 29V17L20 8l11 9v12H19v-9h5" stroke="#103b34" stroke-width="3" fill="none" stroke-linejoin="round"/>
+        </svg>巷見 <span>雙北找屋</span>
+      </div>
+      <nav><button id="list" aria-pressed="true">待售物件</button><button id="sold" aria-pressed="false">實價登錄</button></nav>
+      <span id="stamp">讀取資料中…</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro">
+      <div>
+        <h1 id="title">在雙北，找個家</h1>
+        <p id="scope">每 6 小時排程更新 · 每站每市最多 3 頁，非完整市場。開價及在售狀態請以原站為準。</p>
+      </div>
+      <button id="statusButton" disabled>資料來源 ↗</button>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <form id="filters">
+      <label>縣市<select id="city"><option value="">全部雙北</option><option>臺北市</option><option>新北市</option></select></label>
+      <label>行政區<select id="district"><option value="">全部區域</option></select></label>
+      <div class="range">總價（萬）
+        <div><input id="minPrice" type="number" min="0" placeholder="最低" aria-label="最低總價">–
+        <input id="maxPrice" type="number" min="0" placeholder="最高" aria-label="最高總價"></div>
+      </div>
+      <div class="range">坪數（坪）
+        <div><input id="minArea" type="number" min="0" step="any" placeholder="最小" aria-label="最小坪數">–
+        <input id="maxArea" type="number" min="0" step="any" placeholder="最大" aria-label="最大坪數"></div>
+      </div>
+      <label class="offerOnly">房數<select id="rooms"><option value="">不限</option><option value="1">1 房</option><option value="2">2 房</option><option value="3">3 房</option><option value="4">4 房以上</option></select></label>
+      <button type="reset">重設</button>
+    </form>
+    <section id="offers">
+      <div class="toolbar">
+        <strong id="count" aria-live="polite"></strong>
+        <select id="sort" aria-label="排序"><option value="new">新發現優先</option><option value="price">總價低至高</option><option value="unit">單價低至高</option><option value="area">坪數大至小</option></select>
+        <button id="toggle" aria-pressed="true">地圖</button>
+      </div>
+      <div id="layout">
+        <div><div id="cards"></div><button id="more" hidden>顯示更多</button></div>
+        <aside id="geo">
+          <div id="map" aria-label="物件概略位置"></div>
+          <p id="mapNote"></p>
+        </aside>
+      </div>
+    </section>
+    <section id="market" hidden>
+      <p id="salesNote"></p>
+      <table><thead><tr><th>縣市</th><th>行政區</th><th>成交筆數</th><th>中位數（萬／坪）</th></tr></thead><tbody id="sales"></tbody></table>
+    </section>
+    <footer>巷見 · 房源依地址、面積、樓層與開價估算合併，結果僅供參考。<a href="https://plvr.land.moi.gov.tw/DownloadOpenData">內政部不動產實價登錄</a> · <a href="https://data.gov.tw/license">政府資料開放授權條款 1.0</a> · <a href="https://github.com/zero0415/house_crawler">GitHub</a></footer>
+  </main>
+  <dialog id="status">
+    <form method="dialog"><button aria-label="關閉">✕</button></form>
+    <h2>資料來源</h2>
+    <p>顯示本次取得的有效筆數。舊資料保留最後觀測時間，不代表目前仍在售。</p>
+    <div id="reports"></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,109 @@
+import io
+import os
+import sqlite3
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from crawler.__main__ import collect
+from crawler.listing import CITIES, Listing
+from crawler.notify import digest, notify
+from crawler.sources import housefun, moi, sale591
+from crawler.store import export_sqlite, merge
+
+
+def offer(source="a", sn="1", price=1500, stamp="t1", floor="3/10"):
+    return Listing(source, sn, "https://example.org/" + sn, "台北市中山區民生東路一段５號",
+                   price, "28.6", "3房2廳1衛", floor, lat=25.05526, lon=121.5261).public(CITIES[0], stamp)
+
+
+class HistoryTest(unittest.TestCase):
+    def test_first_run_then_price_change_and_new_cross_site_pair(self):
+        records = {}
+        first = merge([offer(), offer("b", price=1510)], records, set())
+        self.assertEqual(len(first), 1)
+        self.assertEqual(digest(first), "")
+        self.assertEqual(first[0]["offers"][0]["address"], "臺北市中山區民生東路一段")
+        baseline = {("a", CITIES[0]), ("b", CITIES[0])}
+        second = merge([offer(price=1350, stamp="t2"), offer("a", "2", floor="4/10"),
+                        offer("b", "5", floor="4/10")], records, baseline)
+        self.assertEqual(len(second), 2)
+        self.assertEqual(second[0]["offers"][0]["changes"], [["t1", 1500], ["t2", 1350]])
+        self.assertIn("新發現 1 組", digest(second))
+        self.assertEqual(digest(merge([offer("b", "5", stamp="t3", floor="4/10")], records, baseline)), "")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "history.sqlite"
+            export_sqlite(records, path)
+            db = sqlite3.connect(path)
+            self.assertEqual(db.execute("SELECT count(*) FROM prices").fetchone()[0], 6)
+            db.close()
+
+    def test_missing_floor_and_different_prices_are_not_merged(self):
+        self.assertEqual(len(merge([offer(), offer("b", floor=""), offer("c", price=1800)], {}, set())), 3)
+
+    def test_notifications_are_independent_and_skip_first_run(self):
+        with patch.dict(os.environ, dict(LINE_CHANNEL_ACCESS_TOKEN="test", LINE_TO="to",
+                                         SMTP_HOST="host", SMTP_PASSWORD="pw", SMTP_USER="user",
+                                         EMAIL_TO="to"), clear=True), \
+                patch("crawler.notify.line", side_effect=TimeoutError) as line, \
+                patch("crawler.notify.email") as email:
+            notify(merge([offer()], {}, set()))
+            line.assert_not_called()
+            email.assert_not_called()
+            with self.assertRaises(SystemExit):
+                notify(merge([offer()], {}, {("a", CITIES[0])}))
+            email.assert_called_once()
+
+
+class SourcesTest(unittest.TestCase):
+    def test_robots_and_permission_gates(self):
+        def rules(request):
+            self.assertEqual(request.url.path, "/robots.txt")
+            return httpx.Response(200, text="User-agent: *\nDisallow: /region/")
+
+        with httpx.Client(transport=httpx.MockTransport(rules)) as session:
+            self.assertEqual(collect(session, sale591, [], "now", set())[1][0]["state"], "restricted")
+            rows, reports = collect(session, housefun, [], "now", set())
+        self.assertFalse(rows)
+        self.assertTrue(all("robots" in s["note"] for s in reports))
+
+    def test_partial_crawl_keeps_unseen_cached_rows_without_fresh_prices(self):
+        html = """<section class="m-list-obj">
+            <div class="casename"><a href="/buy/house/42">標題</a></div>
+            <address class="address">台北市南港區研究院路</address>
+            <span class="discount-price"><i class="number">1,200</i></span>
+            <span class="ping-number"><i class="number">24.5</i></span>
+            <em class="pattern">2房1廳</em></section>"""
+
+        def page(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404)
+            if request.url.params["pg"] == "1":
+                return httpx.Response(200, text=html)
+            return httpx.Response(403)
+
+        cached = offer(housefun.NAME)
+        with httpx.Client(transport=httpx.MockTransport(page)) as session, patch("crawler.fetch.time.sleep"):
+            rows, reports = collect(session, housefun, [cached], "t2", set())
+        self.assertEqual([s["state"] for s in reports], ["partial", "error"])
+        self.assertEqual(rows[0]["price"], 1200)
+        self.assertTrue(rows[1]["stale"])
+        self.assertEqual(rows[1]["seen"], "t1")
+        records = {}
+        merge([cached], records, set())
+        merge(rows, records, set())
+        self.assertEqual(len(records["好房網:1"]["history"]), 1)
+
+    def test_moi_uses_only_real_estate_not_land_or_parking(self):
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as archive:
+            for code in "af":
+                archive.writestr(f"{code}_lvr_land_a.csv", "鄉鎮市區,交易標的,單價元平方公尺\n"
+                                 "大安區,土地,100\n大安區,車位,200\n大安區,房地(土地+建物),302500\n")
+        rows = moi.parse(content.getvalue())
+        self.assertEqual([r["count"] for r in rows], [1, 1])
+        self.assertEqual(rows[0]["unit"], 100)

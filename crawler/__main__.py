@@ -1,0 +1,108 @@
+import argparse
+import os
+import sys
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+
+from .fetch import PAGES, Reader, Unavailable, client, reason
+from .listing import CITIES
+from .sources import SITES, moi
+from .store import export_sqlite, key, load, merge, save
+
+
+def collect(session, site, previous, now, authorized):
+    name = site.NAME
+    if hasattr(site, "POLICY") and site.__name__.split(".")[-1] not in authorized:
+        return [], [dict(name=name, state="restricted", note=site.POLICY, count=0)]
+    rows, statuses = [], []
+    reader = None
+    blocked = ""
+    for city in CITIES:
+        found = {}
+        count = skipped = 0
+        error = f"前次請求 {blocked}，本市未再請求" if blocked else ""
+        if not blocked:
+            try:
+                reader = reader or Reader(session, site.BASE)
+                for page in range(1, PAGES + 1):
+                    soup = reader.page(site, city, page)
+                    page_rows = {}
+                    for listing in site.parse(soup, city):
+                        row = listing.public(city, now)
+                        if row:
+                            page_rows[key(row)] = row
+                        else:
+                            skipped += 1
+                    if not page_rows:
+                        raise Unavailable("無有效物件，可能頁面改版或無資料")
+                    if page_rows.keys() <= found.keys():
+                        raise Unavailable("分頁內容重複")
+                    found.update(page_rows)
+                    count += 1
+            except Exception as exc:  # A parser or network failure must not stop other sites.
+                error = reason(exc)
+                if not isinstance(exc, (Unavailable, httpx.HTTPError)):
+                    traceback.print_exc()
+                if isinstance(exc, (Unavailable, httpx.HTTPStatusError)) and (
+                        "驗證" in error or "robots" in error or error in ("HTTP 401", "HTTP 403", "HTTP 429")):
+                    blocked = error
+        total = len(found)
+        if error:
+            for row in previous:
+                if row["source"] == name and row["city"] == city and key(row) not in found:
+                    found[key(row)] = dict(row, stale=True)
+        rows.extend(found.values())
+        statuses.append(dict(name=name, city=city, count=total, pages=count, skipped=skipped,
+                             cached=len(found) - total, note=error or "僅顯示前三頁樣本",
+                             state=("partial" if total else "error") if error else "ok"))
+    return rows, statuses
+
+
+def run(root, sqlite):
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    snapshot = root / "site" / "data.json"
+    archive = root / "data" / "history.json"
+    old = load(snapshot, {})
+    records = load(archive, {})
+    if snapshot.exists() != archive.exists() or (old.get("homes") and not records):
+        raise ValueError("快照與歷史資料不一致，請還原同一次的兩份 JSON")
+    previous = [offer for home in old.get("homes", []) for offer in home["offers"]]
+    previous = [{k: v for k, v in x.items() if k != "changes"} for x in previous]
+    baseline = {(r["last"]["source"], r["last"]["city"]) for r in records.values()}
+    authorized = set(os.getenv("LICENSED_SOURCES", "").split(","))
+    rows, statuses = [], []
+    with client() as session:
+        for site in SITES:
+            items, reports = collect(session, site, previous, now, authorized)
+            rows.extend(items)
+            statuses.extend(reports)
+        sales, sales_date = old.get("sales", []), old.get("salesDate")
+        try:
+            sales = moi.parse(Reader(session, moi.BASE).request(moi.URL).content)
+            sales_date = now
+            statuses.append(dict(name=moi.NAME, state="ok", note="當期房地買賣",
+                                 count=sum(r["count"] for r in sales)))
+        except Exception as exc:
+            traceback.print_exc()
+            statuses.append(dict(name=moi.NAME, state="error", note=reason(exc), count=0,
+                                 cached=sum(r["count"] for r in sales)))
+    for s in statuses:
+        print(s["name"], s.get("city", ""), s["state"], s["count"], s["note"], flush=True)
+    homes = merge(rows, records, baseline)
+    save(archive, records)
+    save(snapshot, dict(updated=now, homes=homes, statuses=statuses, sales=sales, salesDate=sales_date))
+    if sqlite:
+        export_sqlite(records, root / "houses.sqlite")
+    print(f"去重後 {len(homes)} 組，本次新增 {sum(h['new'] for h in homes)} 組")
+    return 0 if any(not r.get("stale") for r in rows) else 2
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--sqlite", action="store_true")
+    args = parser.parse_args()
+    sys.exit(run(args.root, args.sqlite))
