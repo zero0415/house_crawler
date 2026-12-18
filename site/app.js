@@ -49,7 +49,7 @@ function areaDetail(offer) {
     list.append(el("dt", label, cls), el("dd", value === null ? "未提供坪數" : `${value.toFixed(2)} 坪`, cls));
   }
   box.append(list);
-  if (offer.areaDetailsAt) box.append(el("p", `明細取得 ${date(offer.areaDetailsAt)}`));
+  if (offer.detailsAt) box.append(el("p", `明細取得 ${date(offer.detailsAt)}`));
   return box;
 }
 
@@ -95,7 +95,12 @@ function card(home) {
   if (r.floor) facts.push(`${r.floor} 樓`);
   if (r.age !== null) facts.push(`${r.age} 年`);
   const row = el("div", "", "row");
-  const tags = el("div");
+  const tags = el("div", "", "tags");
+  const known = name => home.offers.map(o => o[name]).find(v => v != null);
+  const kind = known("kind"), lift = known("elevator");
+  if (kind) tags.append(el("span", kind, "tag kind"));
+  if (lift != null) tags.append(el("span", lift ? "有電梯" : "無電梯", "tag kind"));
+  if (known("parking") && kind !== "車位") tags.append(el("span", "含車位", "tag kind"));
   if (r.stale) tags.append(el("span", "舊資料 " + date(r.seen), "tag warn"));
   else if (home.new) tags.append(el("span", "新發現", "tag fresh"));
   if (home.offers.length > 1) tags.append(el("span", `${home.offers.length} 個來源`, "tag"));
@@ -153,15 +158,27 @@ function more() {
   $("more").hidden = shown >= matches.length;
 }
 
-function inArea(r) {
+function chosenDistricts() {
+  return new Set(Array.from(document.querySelectorAll("#districtList input:checked"), i => i.value));
+}
+
+function summarizeDistricts() {
+  const names = Array.from(chosenDistricts(), v => v.split("|")[1]);
+  $("districtSummary").textContent = !names.length ? "全部區域" :
+    names.length <= 2 ? names.join("、") : `${names.slice(0, 2).join("、")} 等 ${names.length} 區`;
+}
+
+function inArea(r, chosen = chosenDistricts()) {
   return (!$("city").value || r.city === $("city").value) &&
-    (!$("district").value || r.district === $("district").value);
+    (!chosen.size || chosen.has(`${r.city}|${r.district}`));
 }
 
 function render() {
   if (!data) return;
+  summarizeDistricts();
+  const chosen = chosenDistricts();
   if (market) {
-    const sales = data.sales.filter(inArea);
+    const sales = data.sales.filter(r => inArea(r, chosen));
     $("salesNote").textContent = data.salesDate
       ? `最近取得 ${date(data.salesDate)} · ${sales.reduce((n, r) => n + r.count, 0)} 筆成交`
       : "未取得成交資料，請查看資料來源。";
@@ -174,14 +191,18 @@ function render() {
     return;
   }
   const rooms = Number($("rooms").value);
+  const lift = $("elevator").value;
   const sort = $("sort").value;
   const minPrice = Number($("minPrice").value), maxPrice = Number($("maxPrice").value || Infinity);
   const minArea = Number($("minArea").value), maxArea = Number($("maxArea").value || Infinity);
   matches = [];
+  let unknown = 0;
   for (const home of data.homes) {
-    const offers = home.offers.filter(r => inArea(r) && r.price >= minPrice && r.price <= maxPrice &&
+    const fit = home.offers.filter(r => inArea(r, chosen) && r.price >= minPrice && r.price <= maxPrice &&
       r.area >= minArea && r.area <= maxArea && (!rooms || (rooms === 4 ? r.rooms >= 4 : r.rooms === rooms)));
+    const offers = lift ? fit.filter(r => r.elevator === (lift === "yes")) : fit;
     if (offers.length) matches.push({ ...home, offers });
+    else if (fit.some(r => r.elevator == null)) unknown++;
   }
   matches.sort((a, b) => {
     const x = a.offers[0], y = b.offers[0];
@@ -190,7 +211,8 @@ function render() {
     return sort === "area" ? y.area - x.area : x[sort] - y[sort];
   });
   const cached = matches.filter(h => h.offers[0].stale).length;
-  $("count").textContent = `${matches.length} 組物件${cached ? `（含 ${cached} 組舊資料）` : ""}`;
+  $("count").textContent = `${matches.length} 組物件${cached ? `（含 ${cached} 組舊資料）` : ""}` +
+    (unknown ? ` · 另有 ${unknown} 組未標示電梯` : "");
   $("cards").replaceChildren();
   if (!matches.length) {
     const message = minPrice > maxPrice || minArea > maxArea ? "範圍下限不能高於上限。" :
@@ -204,11 +226,29 @@ function render() {
 
 function districts() {
   const rows = market ? data.sales : data.homes.flatMap(h => h.offers);
-  const names = rows.filter(r => !$("city").value || r.city === $("city").value).map(r => r.district);
-  const before = $("district").value;
-  $("district").replaceChildren(new Option("全部區域", ""),
-    ...Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, "zh-TW")).map(n => new Option(n, n)));
-  if (names.includes(before)) $("district").value = before;
+  const chosen = chosenDistricts();
+  const groups = new Map();
+  for (const r of rows) {
+    if ($("city").value && r.city !== $("city").value) continue;
+    if (!groups.has(r.city)) groups.set(r.city, new Set());
+    groups.get(r.city).add(r.district);
+  }
+  const boxes = ["臺北市", "新北市"].filter(city => groups.has(city)).map(city => {
+    const box = el("fieldset");
+    box.append(el("legend", city));
+    for (const name of Array.from(groups.get(city)).sort((a, b) => a.localeCompare(b, "zh-TW"))) {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = `${city}|${name}`;
+      input.checked = chosen.has(input.value);
+      const label = el("label");
+      label.append(input, name);
+      box.append(label);
+    }
+    return box;
+  });
+  $("districtList").replaceChildren(...boxes);
+  summarizeDistricts();
 }
 
 function switchView(sold) {
@@ -264,6 +304,19 @@ async function init() {
   $("sort").onchange = render;
   $("more").onclick = more;
   $("toggle").onclick = () => toggleMap($("geo").hidden);
+  $("clearDistricts").onclick = () => {
+    document.querySelectorAll("#districtList input").forEach(input => { input.checked = false; });
+    render();
+  };
+  document.addEventListener("click", event => {
+    if (!$("districtPicker").contains(event.target)) $("districtPicker").open = false;
+  });
+  $("districtPicker").addEventListener("keydown", event => {
+    if (event.key === "Escape" && $("districtPicker").open) {
+      $("districtPicker").open = false;
+      $("districtSummary").focus();
+    }
+  });
   districts();
   $("geo").hidden = true;
   render();

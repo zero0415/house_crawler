@@ -22,7 +22,7 @@ p,footer { color:var(--muted); font-size:14px }
 .actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
 #updateLink { background:var(--green); color:white; text-decoration:none; white-space:nowrap; font-size:14px; padding:9px 12px; border-radius:9px }
 #updateLink:hover { background:var(--ink) }
-#filters { display:grid; grid-template-columns:1fr 1fr 1.55fr 1.55fr 1fr auto; align-items:end; gap:18px; background:white; padding:20px; border:1px solid var(--line); border-radius:16px; font-size:14px; font-weight:600 }
+#filters { display:grid; grid-template-columns:1fr 1.25fr 1.5fr 1.5fr .9fr .9fr auto; align-items:end; gap:16px; background:white; padding:20px; border:1px solid var(--line); border-radius:16px; font-size:14px; font-weight:600 }
 #filters select,#filters input { width:100%; display:block; margin-top:5px; font-weight:400; background:#f8faf8 }
 .range div { gap:5px }
 #filters button,#more { color:var(--green); border:0; background:#e6f1ea }
@@ -41,6 +41,19 @@ h3 { font-size:17px }
 .price { color:var(--green); font-size:21px; font-weight:750 }
 .meta { margin:5px 0 12px; color:#496159 }
 .tag { background:#edf3ef; border-radius:6px; display:inline-block; padding:2px 7px; font-size:12px }
+.tags { display:flex; flex-wrap:wrap; gap:5px }
+.tag.kind { background:white; border:1px solid #b4c9be; padding:1px 6px }
+.picker-field { position:relative }
+.picker summary { margin-top:5px; padding:8px 12px; border:1px solid var(--line); border-radius:9px; background:#f8faf8; color:var(--ink); font-weight:400; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; list-style:none }
+.picker summary::-webkit-details-marker { display:none }
+.picker summary::after { content:"▾"; float:right; margin-left:6px; color:var(--muted) }
+.picker[open] summary { border-color:var(--green) }
+.picker .panel { position:absolute; z-index:1100; top:100%; left:0; width:max(100%,320px); max-height:min(420px,60vh); overflow:auto; margin-top:4px; padding:10px 12px; background:white; border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px #103b3426 }
+.picker fieldset { border:0; margin:0 0 8px; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px 8px }
+.picker legend { grid-column:1/-1; font-size:13px; color:var(--muted); padding:0 0 4px }
+.picker label { display:flex; align-items:center; gap:6px; padding:3px 0; font-weight:400; cursor:pointer; white-space:nowrap }
+#filters .picker input { width:auto; display:inline-block; margin:0; accent-color:var(--green) }
+#filters #clearDistricts { width:100%; padding:6px }
 .fresh { background:var(--lime) }
 .warn,#error { color:#994b18; background:#fff2dd }
 #error { padding:12px; margin-bottom:16px }
@@ -88,7 +101,9 @@ dialog p { margin:10px 0 }
   .actions { margin-top:8px }
   #statusButton { padding:5px 9px }
   #updateLink { padding:6px 9px }
-  #filters { grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px; gap:10px }
+  #filters { grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px; gap:10px; position:relative }
+  .picker-field { position:static }
+  .picker .panel { top:auto; left:14px; right:14px; width:auto }
   #filters input { padding:8px 4px }
   #layout { display:flex; flex-direction:column; align-items:stretch }
   #geo { position:static; order:-1 }

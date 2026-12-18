@@ -9,9 +9,11 @@ from pathlib import Path
 import httpx
 
 from .fetch import PAGES, Reader, Unavailable, access_denied, client, reason
-from .listing import CITIES, clean_areas
+from .listing import CITIES, clean_areas, features
 from .sources import SITES, moi
 from .store import export_sqlite, key, load, merge, save
+
+DETAILS = ("areaDetails", "kind", "elevator", "parking", "detailsAt")
 
 
 def empty_reason(soup, skipped):
@@ -25,8 +27,8 @@ def empty_reason(soup, skipped):
     return "無可辨識的售屋列表，可能頁面改版或無資料"
 
 
-def enrich_areas(reader, site, rows, previous, now, blocked=""):
-    cached = {key(r): r for r in previous if r.get("areaDetailsAt")}
+def enrich_details(reader, site, rows, previous, now, blocked=""):
+    cached = {key(r): r for r in previous if r.get("detailsAt")}
     issues = {}
     for row in rows:
         if row.get("stale"):
@@ -34,25 +36,29 @@ def enrich_areas(reader, site, rows, previous, now, blocked=""):
         listed = row.get("areaDetails", {})
         old = cached.get(key(row))
         if (old and all(old[k] == row[k] for k in ("address", "floor", "area"))
-                and listed.items() <= old["areaDetails"].items()):
-            row.update(areaDetails=old["areaDetails"], areaDetailsAt=old["areaDetailsAt"])
-            if old["areaDetailsAt"][:10] == now[:10]:
+                and listed.items() <= old.get("areaDetails", {}).items()
+                and row.get("kind") in (None, old.get("kind"))):
+            row.update({k: old[k] for k in DETAILS if k in old})
+            if old["detailsAt"][:10] == now[:10]:
                 continue
         if blocked:
             issues[row["city"]] = blocked
             continue
         try:
-            soup = reader.document(row["url"])
-            parts = clean_areas(site.parse_areas(soup, row["id"]))
-            if not parts:
-                raise Unavailable("詳情頁未列可辨識的面積")
+            found = site.parse_details(reader.document(row["url"]), row["id"])
+            parts = clean_areas(found.get("areas", {}))
+            facts = features(found.get("kind") or row.get("kind"), found.get("elevator"), found.get("parking"))
+            if not parts and not any(v is not None for v in facts.values()):
+                raise Unavailable("詳情頁未列可辨識的資料")
             for name, value in listed.items():
                 parts.setdefault(name, value)
-            row.update(areaDetails=parts, areaDetailsAt=now)
+            if parts:
+                row["areaDetails"] = parts
+            row.update({k: v for k, v in facts.items() if v is not None}, detailsAt=now)
         except (httpx.HTTPError, Unavailable, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             error = reason(exc)
             issues[row["city"]] = error
-            print(site.NAME, row["id"], "坪數明細未更新：", error)
+            print(site.NAME, row["id"], "詳情未更新：", error)
             if access_denied(exc) or isinstance(exc, httpx.RequestError):
                 blocked = error
     return issues
@@ -104,11 +110,11 @@ def collect(session, site, previous, now, authorized):
                              cached=len(found) - total, note=error or "僅顯示前三頁樣本",
                              state=("partial" if total else "error") if error else "ok"))
     # Fetch unique detail pages only after both cities' search results are secured.
-    if reader and hasattr(site, "parse_areas"):
-        issues = enrich_areas(reader, site, rows, previous, now, blocked)
+    if reader and hasattr(site, "parse_details"):
+        issues = enrich_details(reader, site, rows, previous, now, blocked)
         for report in statuses:
             if report["city"] in issues:
-                report["note"] += f"；部分坪數明細未更新：{issues[report['city']]}"
+                report["note"] += f"；部分物件詳情未更新：{issues[report['city']]}"
     return rows, statuses
 
 

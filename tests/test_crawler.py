@@ -11,9 +11,9 @@ from unittest.mock import patch
 import httpx
 from bs4 import BeautifulSoup
 
-from crawler.__main__ import collect, enrich_areas
+from crawler.__main__ import collect, enrich_details
 from crawler.fetch import Reader
-from crawler.listing import CITIES, Listing, clean_areas
+from crawler.listing import CITIES, Listing, clean_areas, features
 from crawler.notify import digest, notify
 from crawler.sources import hbhousing, housefun, moi, sale591
 from crawler.store import export_sqlite, merge
@@ -87,22 +87,53 @@ class AreaTest(unittest.TestCase):
     def test_hbhousing_nested_areas_and_rooftop_layout_are_not_added_up(self):
         data = [
             {"sn": 1, "area": 2, "mainArea": 3, "affiliatedArea": 4, "publicFacilityArea": 5,
-             "parkingArea": 6, "basementArea": 7, "affiliatedDetails": 8, "rooftopAddition": 9},
+             "parkingArea": 6, "basementArea": 7, "affiliatedDetails": 8, "rooftopAddition": 9,
+             "style": 16, "elevator_YN": 17, "parking_YN": 18},
             "ZS1", 64.63, 33.95, 5.36, 18.95, 6.36, 0, [10, 13], "1房(室)/1廳/1衛",
             {"name": 11, "area": 12}, "陽台", 3.46, {"name": 14, "area": 15}, "雨遮", 1.9,
+            "透天", "1", "0",
         ]
 
+        def soup():
+            return BeautifulSoup(f'<script id="__NUXT_DATA__">{json.dumps(data)}</script>', "html.parser")
+
         def parts(sn):
-            soup = BeautifulSoup(f'<script id="__NUXT_DATA__">{json.dumps(data)}</script>', "html.parser")
-            return clean_areas(hbhousing.parse_areas(soup, sn))
+            return clean_areas(hbhousing.parse_areas(soup(), sn))
 
         self.assertFalse(parts("ZS2"))
+        self.assertFalse(hbhousing.parse_details(soup(), "ZS2"))
         self.assertEqual(parts("ZS1"), {
             "建物面積": 64.63, "主建物": 33.95, "附屬建物": 5.36, "陽台": 3.46,
             "雨遮": 1.9, "公設": 18.95, "車位": 6.36, "加蓋": None,
         })
+        found = hbhousing.parse_details(soup(), "ZS1")
+        self.assertEqual(features(found["kind"], found["elevator"], found["parking"]),
+                         {"kind": "透天", "elevator": True, "parking": False})
         data[9] = "12.34 坪"
         self.assertEqual(parts("ZS1")["頂樓增建"], 12.34)
+
+    def test_building_type_labels_and_elevator_inference(self):
+        def row(kind, **flags):
+            return Listing("a", "1", "https://example.org/1", "臺北市中正區重慶南路", 1000, 20,
+                           kind=kind, **flags).public(CITIES[0], "t1")
+
+        self.assertEqual({k: row("大樓", parking=False)[k] for k in ("kind", "elevator", "parking")},
+                         {"kind": "電梯大樓", "elevator": True, "parking": False})
+        self.assertIs(row("公寓")["elevator"], False)
+        self.assertIs(row("公寓", elevator=True)["elevator"], True)
+        self.assertIsNone(row("透天厝")["elevator"])
+        self.assertEqual((row("車位")["kind"], row("車位")["parking"]), ("車位", True))
+        self.assertEqual((row("景秀華廈")["kind"], row("景秀華廈")["elevator"]), (None, None))
+        soup = BeautifulSoup("""
+            <link rel="canonical" href="https://buy.housefun.com.tw/buy/house/42">
+            <script>var ltm_data = {"pagedata": {"id": "42", "house_data":
+              {"type": "公寓", "parking_space": ""}}};</script>
+            <ul><li><p>基本資訊</p><ul><li>景秀華廈</li><li>公寓</li><li>1部電梯</li></ul></li>
+            <li><p>車位資訊</p><ul><li>坡道平面固定車位</li></ul></li></ul>
+        """, "html.parser")
+        found = housefun.parse_details(soup, "42")
+        self.assertEqual((found["kind"], found["elevator"], found["parking"]), ("公寓", True, True))
+        self.assertFalse(housefun.parse_details(soup, "43"))
 
     def test_detail_cache_is_per_offer_and_denial_keeps_listings(self):
         paths = []
@@ -116,20 +147,20 @@ class AreaTest(unittest.TestCase):
             return httpx.Response(403)
 
         today = "2026-01-02T01:00:00Z"
-        old = dict(offer(housefun.NAME, "2"), areaDetails={"公設": 5}, areaDetailsAt="2026-01-01T01:00:00Z")
+        old = dict(offer(housefun.NAME, "2"), areaDetails={"公設": 5}, detailsAt="2026-01-01T01:00:00Z")
         first = offer(housefun.NAME)
         with httpx.Client(transport=httpx.MockTransport(page)) as session, patch("crawler.fetch.time.sleep"):
             reader = Reader(session, "https://example.org")
-            self.assertFalse(enrich_areas(reader, housefun, [first], [], today))
+            self.assertFalse(enrich_details(reader, housefun, [first], [], today))
             rows = [dict(offer(housefun.NAME, "0"), stale=True), offer(housefun.NAME, price=1490),
                     offer(housefun.NAME, "2"), offer(housefun.NAME, "3", floor="5/10")]
             changed = dict(old, id="3")
-            issues = enrich_areas(reader, housefun, rows, [first, old, changed], today)
+            issues = enrich_details(reader, housefun, rows, [first, old, changed], today)
         self.assertEqual(paths, ["/1", "/2"])
         self.assertEqual(issues, {CITIES[0]: "HTTP 403"})
         self.assertEqual(rows[1]["areaDetails"], {"主+陽": 9.79})
         self.assertEqual(rows[1]["price"], 1490)
-        self.assertEqual(rows[2]["areaDetailsAt"], old["areaDetailsAt"])
+        self.assertEqual(rows[2]["detailsAt"], old["detailsAt"])
         self.assertNotIn("areaDetails", rows[3])
 
 

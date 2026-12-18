@@ -13,6 +13,13 @@ AREA_ALIASES = {
     "建物坪數": "建物面積", "主建": "主建物", "共用坪數": "公設",
     "公共設施": "公設", "車位坪數": "車位", "頂樓加蓋": "頂樓增建",
 }
+KINDS = {
+    "公寓": "公寓", "華廈": "華廈", "大樓": "電梯大樓", "電梯大樓": "電梯大樓", "住宅大樓": "電梯大樓",
+    "透天": "透天", "透天厝": "透天", "別墅": "別墅", "套房": "套房", "店面": "店面", "店舖": "店面",
+    "辦公": "辦公", "辦公室": "辦公", "商辦": "辦公", "辦公商業大樓": "辦公", "廠房": "廠房", "廠辦": "廠辦", "車位": "車位",
+}
+# Building-type definitions: 公寓 has no elevator; 華廈 and 住宅大樓 do.
+ELEVATOR = {"公寓": False, "華廈": True, "電梯大樓": True}
 
 
 def normalize(value):
@@ -56,6 +63,16 @@ def clean_areas(fields):
     return parts
 
 
+def features(kind, elevator=None, parking=None):
+    """Explicit source flags win; otherwise infer elevators only from defined building types."""
+    label = KINDS.get(normalize(kind).replace("臺", "台"))
+    if elevator is None:
+        elevator = ELEVATOR.get(label)
+    if label == "車位":
+        parking = True
+    return dict(kind=label, elevator=elevator, parking=parking)
+
+
 @dataclass
 class Listing:
     source: str
@@ -70,6 +87,9 @@ class Listing:
     lat: str | float | None = None
     lon: str | float | None = None
     area_details: dict[str, str | float | None] | None = None
+    kind: str | None = None
+    elevator: bool | None = None
+    parking: bool | None = None
 
     def public(self, city, now):
         address = normalize(self.address)
@@ -88,6 +108,7 @@ class Listing:
         parts = clean_areas(row.pop("area_details") or {})
         if parts:
             row["areaDetails"] = parts
+        row.update(features(row.pop("kind"), row.pop("elevator"), row.pop("parking")))
         layout = normalize(row.pop("layout"))
         floor = normalize(self.floor).upper().replace("樓", "").replace("F", "")
         if not re.search(r"\d", floor):

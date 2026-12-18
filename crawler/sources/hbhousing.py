@@ -36,17 +36,34 @@ def area_fields(data, r):
     return fields
 
 
-def parse_areas(soup, sn):
+def detail_record(soup, sn):
     script = soup.select_one("#__NUXT_DATA__")
     if not script:
-        return {}
+        return None, None
     data = json.loads(script.string)
     for index, item in enumerate(data):
         if isinstance(item, dict) and "mainArea" in item and "sn" in item:
             record = unpack(data, index)
             if record["sn"] == sn:
-                return area_fields(data, record)
-    return {}
+                return data, record
+    return None, None
+
+
+def parse_areas(soup, sn):
+    data, record = detail_record(soup, sn)
+    return area_fields(data, record) if record else {}
+
+
+def flag(value):
+    return {"1": True, "Y": True, "0": False, "N": False}.get(str(value).strip().upper())
+
+
+def parse_details(soup, sn):
+    data, record = detail_record(soup, sn)
+    if not record:
+        return {}
+    return dict(areas=area_fields(data, record), kind=record.get("style"),
+                elevator=flag(record.get("elevator_YN")), parking=flag(record.get("parking_YN")))
 
 
 def parse(soup, city):
@@ -60,4 +77,5 @@ def parse(soup, city):
         yield Listing(NAME, sn, f"{BASE}/detail?sn={sn}", city + r["doorplate"],
                       r["salePrice"], r["area"], r["special"],
                       f"{r['floor']}/{r['floorTotal']}" if r["floor"] and r["floorTotal"] else "",
-                      r["age"], r["lat"], r["lon"], area_details=area_fields(data, r))
+                      r["age"], r["lat"], r["lon"], area_details=area_fields(data, r),
+                      kind=r.get("style"), parking=False if normalize(r.get("parking")) == "無" else None)

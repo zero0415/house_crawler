@@ -37,7 +37,15 @@
     <p id="error" role="alert" hidden></p>
     <form id="filters">
       <label>縣市<select id="city"><option value="">全部雙北</option><option>臺北市</option><option>新北市</option></select></label>
-      <label>行政區<select id="district"><option value="">全部區域</option></select></label>
+      <div class="picker-field">行政區
+        <details id="districtPicker" class="picker">
+          <summary id="districtSummary">全部區域</summary>
+          <div class="panel">
+            <div id="districtList"></div>
+            <button type="button" id="clearDistricts">清除勾選</button>
+          </div>
+        </details>
+      </div>
       <div class="range">總價（萬）
         <div><input id="minPrice" type="number" min="0" placeholder="最低" aria-label="最低總價">–
         <input id="maxPrice" type="number" min="0" placeholder="最高" aria-label="最高總價"></div>
@@ -47,6 +55,7 @@
         <input id="maxArea" type="number" min="0" step="any" placeholder="最大" aria-label="最大坪數"></div>
       </div>
       <label class="offerOnly">房數<select id="rooms"><option value="">不限</option><option value="1">1 房</option><option value="2">2 房</option><option value="3">3 房</option><option value="4">4 房以上</option></select></label>
+      <label class="offerOnly">電梯<select id="elevator"><option value="">不限</option><option value="yes">有電梯</option><option value="no">無電梯</option></select></label>
       <button type="reset">重設</button>
     </form>
     <section id="offers">
