@@ -25,6 +25,48 @@ let market = false;
 const scope = $("scope").textContent;
 const pageSize = 20;
 
+function areaDetail(offer) {
+  const box = el("div", "", "detail");
+  const header = el("div", "", "row");
+  header.append(link(offer, offer.source),
+    el("span", `刊登 ${format(offer.area)} 坪${offer.stale ? "（舊資料）" : ""}`));
+  box.append(header);
+  const parts = offer.areaDetails;
+  if (!parts) {
+    box.append(el("p", "尚未取得坪數明細"));
+    return box;
+  }
+  const list = el("dl", "", "measurements");
+  const floor = /^(B?\d+)(?:\/\d+)?$/.exec(offer.floor)?.[1];
+  for (const [name, value] of Object.entries(parts)) {
+    let label = name, cls = "";
+    if (name === "建物面積") cls = "total";
+    if (name === "主建物" && floor) label = `主建物（${floor}樓）`;
+    if (name === "主+陽") label = "主建物＋陽台";
+    if (name === "附屬建物") label = "附屬建物（小計）";
+    if (parts["附屬建物"] && ["陽台", "露台", "平台", "雨遮", "花台", "其他"].includes(name)) cls = "part";
+    if (["頂樓增建", "增建", "加蓋"].includes(name)) cls = "addition";
+    list.append(el("dt", label, cls), el("dd", value === null ? "未提供坪數" : `${value.toFixed(2)} 坪`, cls));
+  }
+  box.append(list);
+  if (offer.areaDetailsAt) box.append(el("p", `明細取得 ${date(offer.areaDetailsAt)}`));
+  return box;
+}
+
+function areas(offers) {
+  if (!offers.some(r => r.areaDetails)) return el("p", "尚未取得坪數明細", "no-areas");
+  const box = el("details", "", "areas");
+  const heading = el("summary", "坪數明細");
+  const parts = offers[0].areaDetails;
+  const preview = ["主建物", "主+陽", "公設"].filter(k => parts?.[k])
+    .map(k => `${k} ${format(parts[k])} 坪`);
+  if (parts?.["建物面積"] && Object.keys(parts).length === 1) preview.push("僅有建物總坪數");
+  if (preview.length) heading.append(el("span", preview.join(" · ")));
+  box.append(heading, ...offers.map(areaDetail),
+    el("p", "明細可能重疊，不另加總。權狀面積請以謄本為準。"));
+  return box;
+}
+
 function detail(offer) {
   const box = el("div", "", "detail");
   const header = el("div", "", "row");
@@ -48,7 +90,7 @@ function card(home) {
   const node = el("article");
   const header = el("div", "", "row");
   header.append(el("h3", r.address), el("span", `${format(r.price)} 萬`, "price"));
-  const facts = [`${format(r.area)} 坪`, `${format(r.unit)} 萬／坪`];
+  const facts = [`刊登 ${format(r.area)} 坪`, `${format(r.unit)} 萬／坪`];
   if (r.rooms !== null) facts.push(`${r.rooms} 房`);
   if (r.floor) facts.push(`${r.floor} 樓`);
   if (r.age !== null) facts.push(`${r.age} 年`);
@@ -64,7 +106,7 @@ function card(home) {
   row.append(tags, link(r, r.source));
   const history = el("details");
   history.append(el("summary", "價格歷史與來源"), ...home.offers.map(detail));
-  node.append(header, el("div", facts.join("　·　"), "meta"), row, history);
+  node.append(header, el("div", facts.join("　·　"), "meta"), row, areas(home.offers), history);
   return node;
 }
 

@@ -47,6 +47,13 @@ h3 { font-size:17px }
 a,summary { color:var(--green); font-weight:600; text-underline-offset:3px }
 summary { font-size:13px; padding:10px 0 0 }
 .detail { margin-top:12px; border-top:1px dashed var(--line); padding-top:10px; font-size:13px }
+.areas summary span { display:inline-block; margin-left:10px; font-weight:400; color:var(--muted) }
+.areas p,.no-areas { margin-top:6px; font-size:13px }
+.measurements { display:grid; grid-template-columns:1fr auto; margin:8px 0; padding:9px 12px; border-radius:9px; background:#f5f8f5; font-size:14px; line-height:1.9 }
+.measurements dd { margin:0; text-align:right; font-variant-numeric:tabular-nums }
+.measurements .total { color:var(--green); font-weight:700 }
+.measurements dt.part { padding-left:16px; color:var(--muted) }
+.measurements .addition { color:#994b18; font-weight:600 }
 .bar { display:inline-block; background:#9dd6bc; border-radius:0 5px 5px 0; height:9px; margin-right:8px }
 #more { width:100%; margin-top:12px }
 #geo { position:sticky; top:16px; border-radius:16px; overflow:hidden; background:#e6efe8 }

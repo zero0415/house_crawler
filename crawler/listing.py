@@ -5,6 +5,15 @@ from dataclasses import asdict, dataclass
 
 CITIES = ("臺北市", "新北市")
 
+AREA_LABELS = {
+    "建物面積", "主建物", "主+陽", "附屬建物", "陽台", "露台", "平台", "雨遮",
+    "花台", "其他", "公設", "車位", "地下室", "夾層", "頂樓增建", "增建", "加蓋",
+}
+AREA_ALIASES = {
+    "建物坪數": "建物面積", "主建": "主建物", "共用坪數": "公設",
+    "公共設施": "公設", "車位坪數": "車位", "頂樓加蓋": "頂樓增建",
+}
+
 
 def normalize(value):
     text = unicodedata.normalize("NFKC", str(value or ""))
@@ -31,6 +40,22 @@ def text(element, selector):
     return node.get_text(" ", strip=True) if node else ""
 
 
+def clean_areas(fields):
+    """Keep only named building measurements, not ad copy or land area."""
+    parts = {}
+    for name, raw in fields.items():
+        label = normalize(name).replace("臺", "台")
+        label = AREA_ALIASES.get(label, label)
+        if label not in AREA_LABELS and not re.fullmatch(r"(?:B|地下)?\d{1,3}樓建物", label):
+            continue
+        value = number(normalize(raw).removesuffix("坪"))
+        if value is not None and round(value, 2) > 0:
+            parts[label] = round(value, 2)
+        elif raw is None and label in ("增建", "加蓋", "頂樓增建"):
+            parts[label] = None
+    return parts
+
+
 @dataclass
 class Listing:
     source: str
@@ -44,6 +69,7 @@ class Listing:
     age: str | float | None = None
     lat: str | float | None = None
     lon: str | float | None = None
+    area_details: dict[str, str | float | None] | None = None
 
     def public(self, city, now):
         address = normalize(self.address)
@@ -59,6 +85,9 @@ class Listing:
         if not (lat and lon and 24.5 < lat < 25.5 and 121.1 < lon < 122.1):
             lat = lon = None
         row = asdict(self)
+        parts = clean_areas(row.pop("area_details") or {})
+        if parts:
+            row["areaDetails"] = parts
         layout = normalize(row.pop("layout"))
         floor = normalize(self.floor).upper().replace("樓", "").replace("F", "")
         if not re.search(r"\d", floor):

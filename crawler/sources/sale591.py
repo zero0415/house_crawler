@@ -40,4 +40,5 @@ def parse(soup, city):
         address = text(card, ".ware-item__section").rstrip("-") + text(card, ".ware-item__address")
         yield Listing(NAME, sn, f"{BASE}/home/house/detail/2/{sn}.html", city + address,
                       text(card, ".ware-item__price-value"), extract(r"權狀([\d.]+)坪", attrs),
-                      attrs, extract(r"([B\d]+F/\d+F)", attrs), extract(r"([\d.]+)年", attrs))
+                      attrs, extract(r"([B\d]+F/\d+F)", attrs), extract(r"([\d.]+)年", attrs),
+                      area_details={"主建物": extract(r"主建(?:物)?\s*([\d,.]+)坪", attrs)})

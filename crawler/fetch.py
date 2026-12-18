@@ -66,11 +66,13 @@ class Reader:
         raise Unavailable("重新導向次數過多")
 
     def page(self, site, city, page):
-        url = site.url(city, page)
-        if hasattr(site, "render"):
+        return self.document(site.url(city, page), getattr(site, "render", None))
+
+    def document(self, url, render=None):
+        if render:
             self.check(url)
             self.wait()
-            html = site.render(url, AGENT)
+            html = render(url, AGENT)
         else:
             html = self.request(url).text
         soup = BeautifulSoup(html, "html.parser")
@@ -78,6 +80,12 @@ class Reader:
         if any(s in title for s in ("request rejected", "just a moment", "access denied", "驗證碼")):
             raise Unavailable("網站拒絕存取或要求驗證")
         return soup
+
+
+def access_denied(error):
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in (401, 403, 429)
+    return isinstance(error, Unavailable) and ("驗證" in str(error) or "robots" in str(error))
 
 
 def reason(error):

@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import sqlite3
 import tempfile
@@ -8,11 +9,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from bs4 import BeautifulSoup
 
-from crawler.__main__ import collect
-from crawler.listing import CITIES, Listing
+from crawler.__main__ import collect, enrich_areas
+from crawler.fetch import Reader
+from crawler.listing import CITIES, Listing, clean_areas
 from crawler.notify import digest, notify
-from crawler.sources import housefun, moi, sale591
+from crawler.sources import hbhousing, housefun, moi, sale591
 from crawler.store import export_sqlite, merge
 
 
@@ -57,6 +60,77 @@ class HistoryTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 notify(merge([offer()], {}, {("a", CITIES[0])}))
             email.assert_called_once()
+
+
+class AreaTest(unittest.TestCase):
+    def test_housefun_breakdown_does_not_replace_listed_area_or_include_land(self):
+        soup = BeautifulSoup("""
+            <link rel="canonical" href="https://buy.housefun.com.tw/buy/house/42">
+            <ul><!-- 坪數資訊 --><li><div><p>坪數資訊</p></div><ul>
+              <li>建物坪數：92.21 坪</li><li>7樓建物：32.06 坪</li>
+              <li>附屬建物：12.16 坪<ul>
+                <li>陽臺：<span>2.39</span> 坪</li><li>露台：9.77 坪</li>
+              </ul></li>
+              <li>共用坪數：6.62 坪</li><li>頂樓增建：41.37 坪</li>
+            </ul><ul><li>土地坪數：45 坪</li><li>廣告文字：99 坪</li></ul></li></ul>
+        """, "html.parser")
+        self.assertFalse(housefun.parse_areas(soup, "43"))
+        row = Listing(housefun.NAME, "42", housefun.BASE + "/buy/house/42", "臺北市信義區",
+                      5084, 50.84, area_details=housefun.parse_areas(soup, "42")).public(CITIES[0], "t1")
+        self.assertEqual((row["area"], row["unit"]), (50.84, 100))
+        self.assertNotIn("area_details", row)
+        self.assertEqual(row["areaDetails"], {
+            "建物面積": 92.21, "7樓建物": 32.06, "附屬建物": 12.16,
+            "陽台": 2.39, "露台": 9.77, "公設": 6.62, "頂樓增建": 41.37,
+        })
+
+    def test_hbhousing_nested_areas_and_rooftop_layout_are_not_added_up(self):
+        data = [
+            {"sn": 1, "area": 2, "mainArea": 3, "affiliatedArea": 4, "publicFacilityArea": 5,
+             "parkingArea": 6, "basementArea": 7, "affiliatedDetails": 8, "rooftopAddition": 9},
+            "ZS1", 64.63, 33.95, 5.36, 18.95, 6.36, 0, [10, 13], "1房(室)/1廳/1衛",
+            {"name": 11, "area": 12}, "陽台", 3.46, {"name": 14, "area": 15}, "雨遮", 1.9,
+        ]
+
+        def parts(sn):
+            soup = BeautifulSoup(f'<script id="__NUXT_DATA__">{json.dumps(data)}</script>', "html.parser")
+            return clean_areas(hbhousing.parse_areas(soup, sn))
+
+        self.assertFalse(parts("ZS2"))
+        self.assertEqual(parts("ZS1"), {
+            "建物面積": 64.63, "主建物": 33.95, "附屬建物": 5.36, "陽台": 3.46,
+            "雨遮": 1.9, "公設": 18.95, "車位": 6.36, "加蓋": None,
+        })
+        data[9] = "12.34 坪"
+        self.assertEqual(parts("ZS1")["頂樓增建"], 12.34)
+
+    def test_detail_cache_is_per_offer_and_denial_keeps_listings(self):
+        paths = []
+
+        def page(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404)
+            paths.append(request.url.path)
+            if request.url.path == "/1":
+                return httpx.Response(200, text="<li><p>坪數資訊</p><ul><li>主＋陽：9.790001 坪</li></ul></li>")
+            return httpx.Response(403)
+
+        today = "2026-01-02T01:00:00Z"
+        old = dict(offer(housefun.NAME, "2"), areaDetails={"公設": 5}, areaDetailsAt="2026-01-01T01:00:00Z")
+        first = offer(housefun.NAME)
+        with httpx.Client(transport=httpx.MockTransport(page)) as session, patch("crawler.fetch.time.sleep"):
+            reader = Reader(session, "https://example.org")
+            self.assertFalse(enrich_areas(reader, housefun, [first], [], today))
+            rows = [dict(offer(housefun.NAME, "0"), stale=True), offer(housefun.NAME, price=1490),
+                    offer(housefun.NAME, "2"), offer(housefun.NAME, "3", floor="5/10")]
+            changed = dict(old, id="3")
+            issues = enrich_areas(reader, housefun, rows, [first, old, changed], today)
+        self.assertEqual(paths, ["/1", "/2"])
+        self.assertEqual(issues, {CITIES[0]: "HTTP 403"})
+        self.assertEqual(rows[1]["areaDetails"], {"主+陽": 9.79})
+        self.assertEqual(rows[1]["price"], 1490)
+        self.assertEqual(rows[2]["areaDetailsAt"], old["areaDetailsAt"])
+        self.assertNotIn("areaDetails", rows[3])
 
 
 class SourcesTest(unittest.TestCase):

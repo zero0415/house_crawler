@@ -8,8 +8,8 @@ from pathlib import Path
 
 import httpx
 
-from .fetch import PAGES, Reader, Unavailable, client, reason
-from .listing import CITIES
+from .fetch import PAGES, Reader, Unavailable, access_denied, client, reason
+from .listing import CITIES, clean_areas
 from .sources import SITES, moi
 from .store import export_sqlite, key, load, merge, save
 
@@ -23,6 +23,39 @@ def empty_reason(soup, skipped):
     if not soup.select_one("a[href]"):
         return "回應不含公開列表連結，未取得靜態資料"
     return "無可辨識的售屋列表，可能頁面改版或無資料"
+
+
+def enrich_areas(reader, site, rows, previous, now, blocked=""):
+    cached = {key(r): r for r in previous if r.get("areaDetailsAt")}
+    issues = {}
+    for row in rows:
+        if row.get("stale"):
+            continue
+        listed = row.get("areaDetails", {})
+        old = cached.get(key(row))
+        if (old and all(old[k] == row[k] for k in ("address", "floor", "area"))
+                and listed.items() <= old["areaDetails"].items()):
+            row.update(areaDetails=old["areaDetails"], areaDetailsAt=old["areaDetailsAt"])
+            if old["areaDetailsAt"][:10] == now[:10]:
+                continue
+        if blocked:
+            issues[row["city"]] = blocked
+            continue
+        try:
+            soup = reader.document(row["url"])
+            parts = clean_areas(site.parse_areas(soup, row["id"]))
+            if not parts:
+                raise Unavailable("詳情頁未列可辨識的面積")
+            for name, value in listed.items():
+                parts.setdefault(name, value)
+            row.update(areaDetails=parts, areaDetailsAt=now)
+        except (httpx.HTTPError, Unavailable, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            error = reason(exc)
+            issues[row["city"]] = error
+            print(site.NAME, row["id"], "坪數明細未更新：", error)
+            if access_denied(exc) or isinstance(exc, httpx.RequestError):
+                blocked = error
+    return issues
 
 
 def collect(session, site, previous, now, authorized):
@@ -59,8 +92,7 @@ def collect(session, site, previous, now, authorized):
                 error = reason(exc)
                 if not isinstance(exc, (Unavailable, httpx.HTTPError)):
                     traceback.print_exc()
-                if isinstance(exc, (Unavailable, httpx.HTTPStatusError)) and (
-                        "驗證" in error or "robots" in error or error in ("HTTP 401", "HTTP 403", "HTTP 429")):
+                if access_denied(exc):
                     blocked = error
         total = len(found)
         if error:
@@ -71,6 +103,12 @@ def collect(session, site, previous, now, authorized):
         statuses.append(dict(name=name, city=city, count=total, pages=count, skipped=skipped,
                              cached=len(found) - total, note=error or "僅顯示前三頁樣本",
                              state=("partial" if total else "error") if error else "ok"))
+    # Fetch unique detail pages only after both cities' search results are secured.
+    if reader and hasattr(site, "parse_areas"):
+        issues = enrich_areas(reader, site, rows, previous, now, blocked)
+        for report in statuses:
+            if report["city"] in issues:
+                report["note"] += f"；部分坪數明細未更新：{issues[report['city']]}"
     return rows, statuses
 
 
