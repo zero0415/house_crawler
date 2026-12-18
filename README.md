@@ -40,7 +40,7 @@ python -m venv .venv
 
 ## 排程、部署及通知
 
-1. GitHub Pages 的 **Settings → Pages → Source** 選擇 **GitHub Actions**。允許工作流程寫入預設分支的資料檔。`.github/workflows/update.yml` 在預設分支每 6 小時執行（UTC 00:23、06:23、12:23、18:23，即臺灣 02:23、08:23、14:23、20:23；GitHub 可能延遲）。也可以從 **Actions → Update homes and publish Pages → Run workflow** 手動更新。
+1. GitHub Pages 的 **Settings → Pages → Source** 選擇 **GitHub Actions**。允許工作流程寫入預設分支的資料檔。`.github/workflows/update.yml` 每週一次，排定於臺灣時間每週一 08:23（UTC 週一 00:23，GitHub 可能延遲）。要立即爬取，點網站的「[手動更新 ↗](https://github.com/zero0415/house_crawler/actions/workflows/update.yml)」，登入有倉庫寫入權限的 GitHub 帳號，在 **Run workflow** 選擇 `master` 並確認執行。按鈕僅開啟 GitHub，不含權杖；發布完成後重新整理網站即可看到新資料。
 2. 每次先測試、抓取，將 `data/history.json` 與 `site/data.json` 一起提交，再部署 `site`。兩個 JSON 及 Git 歷史均公開，不得放機密。不要單獨刪除其中一個；本機開發先同步遠端更新。清空兩份檔案會失去通知基準。Actions 於公開倉庫長期沒有活動時可能停排，請定期查看執行紀錄。
 3. 在 **Settings → Secrets and variables → Actions → Secrets** 選填下表。`.env.example` 僅是變數清單，不會自動讀取 `.env`。未設定的管道不傳送，部分設定或傳送失敗會標記失敗，不影響另一管道和已有的網站產物。
 

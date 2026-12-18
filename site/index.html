@@ -26,9 +26,13 @@
     <section class="intro">
       <div>
         <h1 id="title">在雙北，找個家</h1>
-        <p id="scope">每 6 小時排程更新 · 每站每市最多 3 頁，非完整市場。開價及在售狀態請以原站為準。</p>
+        <p id="scope">每週一 08:23（臺灣時間）排程更新 · 每站每市最多 3 頁，非完整市場。開價及在售狀態請以原站為準。</p>
       </div>
-      <button id="statusButton" disabled>資料來源 ↗</button>
+      <div class="actions">
+        <button id="statusButton" disabled>資料來源 ↗</button>
+        <a id="updateLink" href="https://github.com/zero0415/house_crawler/actions/workflows/update.yml"
+           target="_blank" rel="noopener noreferrer" title="登入有寫入權限的 GitHub 帳號後，選擇 Run workflow">手動更新 ↗</a>
+      </div>
     </section>
     <p id="error" role="alert" hidden></p>
     <form id="filters">

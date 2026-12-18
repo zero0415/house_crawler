@@ -19,6 +19,9 @@ nav button[aria-pressed=true] { color:var(--lime); border-color:var(--lime) }
 h1 { letter-spacing:1px; font-size:clamp(26px,3vw,34px) }
 p,footer { color:var(--muted); font-size:14px }
 #statusButton { background:none; color:var(--green); border-color:#b4c9be; white-space:nowrap; font-size:14px }
+.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+#updateLink { background:var(--green); color:white; text-decoration:none; white-space:nowrap; font-size:14px; padding:9px 12px; border-radius:9px }
+#updateLink:hover { background:var(--ink) }
 #filters { display:grid; grid-template-columns:1fr 1fr 1.55fr 1.55fr 1fr auto; align-items:end; gap:18px; background:white; padding:20px; border:1px solid var(--line); border-radius:16px; font-size:14px; font-weight:600 }
 #filters select,#filters input { width:100%; display:block; margin-top:5px; font-weight:400; background:#f8faf8 }
 .range div { gap:5px }
@@ -75,7 +78,9 @@ dialog p { margin:10px 0 }
   .brand span { display:none }
   #stamp { font-size:12px }
   .intro { padding:18px 0; display:block }
-  #statusButton { margin-top:8px; padding:5px 9px }
+  .actions { margin-top:8px }
+  #statusButton { padding:5px 9px }
+  #updateLink { padding:6px 9px }
   #filters { grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px; gap:10px }
   #filters input { padding:8px 4px }
   #layout { display:flex; flex-direction:column; align-items:stretch }
